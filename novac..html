@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Praćenje novca</title>
+
+  <style>
+    :root{
+      --bg:#f6f7fb; --card:#ffffff; --accent:#2f9e44; --red:#e53935; --muted:#777;
+      --glass: rgba(255,255,255,0.6);
+      font-size:16px;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; font-family:Inter,Segoe UI,system-ui,Arial; background:linear-gradient(180deg,#edf2fb 0%,var(--bg) 100%);
+      padding:18px; color:#111;
+      -webkit-font-smoothing:antialiased;
+    }
+
+    .app{
+      max-width:960px; margin:0 auto;
+    }
+
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;}
+    header h1{font-size:1.4rem;margin:0}
+    header .small{font-size:0.85rem;color:var(--muted)}
+
+    .grid{
+      display:grid; grid-template-columns: 1fr 360px; gap:14px;
+    }
+    @media (max-width:880px){ .grid{grid-template-columns:1fr} }
+
+    /* left column - main */
+    .card{
+      background:var(--card); border-radius:12px; padding:14px; box-shadow:0 6px 18px rgba(20,20,50,0.06);
+    }
+
+    .balance{
+      display:flex;align-items:center;justify-content:space-between;padding:12px;border-radius:8px;
+      background:linear-gradient(90deg,rgba(47,158,68,0.08),rgba(47,158,68,0.03));
+      margin-bottom:12px;
+    }
+    .balance .amount{font-size:1.5rem;font-weight:700}
+    .balance .meta{color:var(--muted);font-size:0.9rem}
+
+    form .row{display:flex;gap:8px;margin-bottom:8px}
+    form input, form select {
+      flex:1;padding:10px;border-radius:8px;border:1px solid #e6e9f0;font-size:0.95rem;
+      background:transparent;
+    }
+    form input[type="number"]{max-width:140px}
+    form button{
+      padding:10px 14px;border-radius:8px;background:var(--accent);color:#fff;border:0;font-weight:600;
+    }
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+
+    /* list */
+    .tx-list{margin-top:12px}
+    .tx-item{
+      display:flex;justify-content:space-between;align-items:center;padding:10px;border-radius:8px;border:1px solid #f0f2f8;margin-bottom:8px;
+    }
+    .tx-info{display:flex;gap:10px;align-items:center}
+    .tag{font-size:0.8rem;color:#fff;padding:6px 8px;border-radius:8px}
+    .tag.income{background:var(--accent)}
+    .tag.expense{background:var(--red)}
+    .tx-desc{font-weight:600}
+    .tx-meta{color:var(--muted);font-size:0.85rem}
+
+    .tx-right{display:flex;gap:10px;align-items:center}
+    .amount{font-weight:700}
+    .amount.income{color:var(--accent)}
+    .amount.expense{color:var(--red)}
+    .btn-icon{background:transparent;border:0;color:var(--muted);cursor:pointer;padding:6px;border-radius:6px}
+    .btn-icon:hover{background:rgba(0,0,0,0.03)}
+
+    /* right column - summary */
+    .summary { display:flex;flex-direction:column; gap:12px;}
+    .summary .box{padding:12px;border-radius:10px;background:linear-gradient(180deg,rgba(255,255,255,0.7),var(--glass));border:1px solid #eef2fb}
+    .totals{display:flex;gap:8px;justify-content:space-between;align-items:center}
+    .totals .col{flex:1;text-align:center}
+    canvas{width:100%!important;height:200px!important;border-radius:8px}
+
+    footer{margin-top:18px;color:var(--muted);font-size:0.9rem;text-align:center}
+    .small-link{color:var(--muted);text-decoration:underline;cursor:pointer;background:transparent;border:0}
+    input[type="file"]{display:none}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div>
+        <h1>Praćenje novca</h1>
+        <div class="small">Jednostavno upravljanje prihodima i troškovima — podaci ostaju u pregledniku</div>
+      </div>
+      <div>
+        <button id="exportBtn" class="small-link">Izvezi</button>
+        <label for="importFile" class="small-link" style="margin-left:8px;">Uvezi</label>
+        <input id="importFile" type="file" accept="application/json">
+      </div>
+    </header>
+
+    <div class="grid">
+      <!-- LEFT: funkcionalnost -->
+      <section class="card">
+        <div class="balance">
+          <div>
+            <div class="meta">Trenutno stanje</div>
+            <div id="balanceAmount" class="amount">0 kn</div>
+          </div>
+          <div class="meta">Prihodi: <span id="incomeTotal">0</span> kn<br>Troškovi: <span id="expenseTotal">0</span> kn</div>
+        </div>
+
+        <form id="txForm" onsubmit="return false;">
+          <div class="row">
+            <input id="desc" placeholder="Opis (npr. Plaća, Kava)" required>
+            <input id="amount" type="number" step="0.01" placeholder="Iznos" required>
+            <select id="type">
+              <option value="income">Prihod</option>
+              <option value="expense">Trošak</option>
+            </select>
+          </div>
+
+          <div class="row">
+            <select id="category">
+              <option value="opcenito">Općenito</option>
+              <option value="placa">Plaća</option>
+              <option value="hrana">Hrana</option>
+              <option value="transport">Transport</option>
+              <option value="standar">Stanovanje</option>
+              <option value="zabava">Zabava</option>
+              <option value="drugo">Drugo</option>
+            </select>
+
+            <input id="date" type="date" style="max-width:160px;">
+            <button id="addBtn">Dodaj</button>
+          </div>
+
+          <div class="controls">
+            <button id="clearBtn" type="button" class="small-link">Obriši sve</button>
+            <button id="sortBtn" type="button" class="small-link">Sortiraj po datumu ↓</button>
+            <button id="demoBtn" type="button" class="small-link">Dodaj primjer</button>
+          </div>
+        </form>
+
+        <div class="tx-list" id="txList" aria-live="polite"></div>
+      </section>
+
+      <!-- RIGHT: sažetak + graf -->
+      <aside class="summary">
+        <div class="box card">
+          <h3 style="margin:0 0 8px 0">Graf</h3>
+          <canvas id="chart"></canvas>
+        </div>
+
+        <div class="box card">
+          <h4 style="margin:0 0 8px 0">Sažetak</h4>
+          <div class="totals">
+            <div class="col">
+              <div class="meta">Ukupno</div>
+              <div id="totalNet" style="font-weight:700;font-size:1.2rem">0 kn</div>
+            </div>
+            <div class="col">
+              <div class="meta">Prihodi</div>
+              <div id="totalIncome" style="font-weight:700;color:var(--accent)">0 kn</div>
+            </div>
+            <div class="col">
+              <div class="meta">Troškovi</div>
+              <div id="totalExpense" style="font-weight:700;color:var(--red)">0 kn</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="box card">
+          <h4 style="margin:0 0 8px 0">Savjeti</h4>
+          <ul style="margin:0;padding-left:18px;color:var(--muted)">
+            <li>Redovito evidentiraj sve transakcije.</li>
+            <li>Koristi kategorije da vidiš gdje trošiš najviše.</li>
+            <li>Izvezi podatke kao JSON za sigurnosnu kopiju.</li>
+          </ul>
+        </div>
+      </aside>
+    </div>
+
+    <footer>Ovo je lokalna aplikacija — podaci se čuvaju samo u tvom pregledniku.</footer>
+  </div>
+
+  <script>
+    // ----- POMOĆNE FUNKCIJE -----
+    const $ = id => document.getElementById(id);
+
+    // Generiranje jedinstvenog ID-a za transakcije
+    const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+
+    // ----- POHRANA -----
+    const STORAGE_KEY = 'money_tracker_transactions_v1';
+    let transactions = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+
+    // inicijalno renderiranje
+    const txListEl = $('txList');
+    const balanceAmountEl = $('balanceAmount');
+    const incomeTotalEl = $('incomeTotal');
+    const expenseTotalEl = $('expenseTotal');
+    const totalNetEl = $('totalNet');
+    const totalIncomeEl = $('totalIncome');
+    const totalExpenseEl = $('totalExpense');
+
+    function save() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions));
+      render();
+    }
+
+    function addTransaction(obj){
+      transactions.push(obj);
+      save();
+    }
+
+    function deleteTransaction(id){
+      transactions = transactions.filter(t => t.id !== id);
+      save();
+    }
+
+    // render liste i sažetka
+    function render(){
+      txListEl.innerHTML = '';
+      if (transactions.length === 0) {
+        txListEl.innerHTML = '<div style="color:var(--muted);padding:14px;border-radius:8px;border:1px dashed #e6e9f0">Nema transakcija — dodaj svoju prvu transakciju.</div>';
+      } else {
+        transactions.forEach(tx => {
+          const item = document.createElement('div');
+          item.className = 'tx-item';
+          item.innerHTML = `
+            <div class="tx-info">
+              <div class="tag ${tx.type}">${tx.category}</div>
+              <div>
+                <div class="tx-desc">${escapeHtml(tx.desc)}</div>
+                <div class="tx-meta">${formatDate(tx.date)} • ${tx.type === 'income' ? 'Prihod' : 'Trošak'}</div>
+              </div>
+            </div>
+            <div class="tx-right">
+              <div class="amount ${tx.type === 'income' ? 'income' : 'expense'}">${formatCurrency(tx.amount)}</div>
+              <button class="btn-icon" title="Obriši" onclick="deleteTransaction('${tx.id}')">🗑️</button>
+            </div>
+          `;
+          txListEl.appendChild(item);
+        });
+      }
+
+      // update totals
+      const income = transactions.filter(t => t.type === 'income').reduce((s,t)=> s + Number(t.amount), 0);
+      const expense = transactions.filter(t => t.type === 'expense').reduce((s,t)=> s + Number(t.amount), 0);
+      const net = income - expense;
+
+      balanceAmountEl.textContent = formatCurrency(net);
+      incomeTotalEl.textContent = formatCurrency(income);
+      expenseTotalEl.textContent = formatCurrency(expense);
+      totalNetEl.textContent = formatCurrency(net);
+      totalIncomeEl.textContent = formatCurrency(income);
+      totalExpenseEl.textContent = formatCurrency(expense);
+
+      drawChart(income, expense);
+    }
+
+    // formatiranje
+    function formatCurrency(n){
+      // koristi hrvatski local za odvajanje tisućica, ali dodaje "€"
+      const num = Number(n || 0);
+      return num.toLocaleString('hr-HR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' €';
+    }
+    function formatDate(d){
+      if(!d) return '';
+      const dt = new Date(d);
+      return dt.toLocaleDateString();
+    }
+    function escapeHtml(s){
+      return String(s).replace(/[&<>"']/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m];});
+    }
+
+    // ----- chart (simple pie for income vs expense) -----
+    const canvas = document.getElementById('chart');
+    const ctx = canvas.getContext('2d');
+
+    function drawChart(income, expense){
+      // prilagodi veličinu
+      const DPR = window.devicePixelRatio || 1;
+      const W = canvas.clientWidth;
+      const H = canvas.clientHeight;
+      canvas.width = W * DPR;
+      canvas.height = H * DPR;
+      ctx.setTransform(DPR,0,0,DPR,0,0);
+      ctx.clearRect(0,0,W,H);
+
+      const total = income + expense;
+      if(total === 0){
+        ctx.fillStyle = '#f5f6fa';
+        ctx.fillRect(0,0,W,H);
+        ctx.fillStyle = '#999';
+        ctx.font = '14px system-ui';
+        ctx.textAlign = 'center';
+        ctx.fillText('Nema podataka za graf', W/2, H/2);
+        return;
+      }
+
+      const cx = W/2;
+      const cy = H/2;
+      const r = Math.min(W,H)/2 - 12;
+
+      // angles
+      let start = -Math.PI/2;
+      const inc = (income/total) * Math.PI*2;
+      // income slice
+      ctx.beginPath();
+      ctx.moveTo(cx,cy);
+      ctx.arc(cx,cy,r,start,start+inc);
+      ctx.closePath();
+      ctx.fillStyle = '#2f9e44';
+      ctx.fill();
+
+      // expense slice
+      ctx.beginPath();
+      ctx.moveTo(cx,cy);
+      ctx.arc(cx,cy,r,start+inc,start+2*Math.PI);
+      ctx.closePath();
+      ctx.fillStyle = '#e53935';
+      ctx.fill();
+
+      // labels
+      ctx.fillStyle = '#111';
+      ctx.font = '600 14px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText('Prihodi: ' + formatCurrency(income), W/2, H - 36);
+      ctx.fillStyle = '#111';
+      ctx.font = '14px system-ui';
+      ctx.fillText('Troškovi: ' + formatCurrency(expense), W/2, H - 18);
+    }
+
+    // ----- događaji i inicijalizacija -----
+    $('addBtn').addEventListener('click', () => {
+      const desc = $('desc').value.trim();
+      const amount = parseFloat($('amount').value);
+      const type = $('type').value;
+      const category = $('category').value || 'opcenito';
+      const dateVal = $('date').value || new Date().toISOString();
+
+      if(!desc || isNaN(amount)) { alert('Unesi opis i ispravan iznos.'); return; }
+
+      addTransaction({
+        id: uid(),
+        desc,
+        amount: Number(amount),
+        type,
+        category,
+        date: dateVal
+      });
+
+      // očisti inpute
+      $('desc').value = '';
+      $('amount').value = '';
+      $('date').value = '';
+    });
+
+    $('clearBtn').addEventListener('click', () => {
+      if(confirm('Jesi li siguran? Ovim brišeš sve transakcije!')) {
+        transactions = [];
+        save();
+      }
+    });
+
+    // demo data
+    $('demoBtn').addEventListener('click', () => {
+      const demo = [
+        {id:uid(), desc:'Plaća', amount:6000, type:'income', category:'placa', date: new Date().toISOString()},
+        {id:uid(), desc:'Kava', amount:12.5, type:'expense', category:'hrana', date: new Date().toISOString()},
+        {id:uid(), desc:'Tramvaj', amount:9, type:'expense', category:'transport', date: new Date().toISOString()},
+        {id:uid(), desc:'Freelance', amount:800, type:'income', category:'drugo', date: new Date().toISOString()},
+      ];
+      transactions = transactions.concat(demo);
+      save();
+    });
+
+    // sortiranje (toggle)
+    let sortDesc = true;
+    $('sortBtn').addEventListener('click', () => {
+      sortDesc = !sortDesc;
+      transactions.sort((a,b) => sortDesc ? (new Date(b.date) - new Date(a.date)) : (new Date(a.date) - new Date(b.date)));
+      render();
+      $('sortBtn').textContent = sortDesc ? 'Sortiraj po datumu ↓' : 'Sortiraj po datumu ↑';
+    });
+
+    // export / import
+    $('exportBtn').addEventListener('click', () => {
+      const data = JSON.stringify(transactions, null, 2);
+      const blob = new Blob([data], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'money-tracker-backup.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+
+    $('importFile').addEventListener('change', (ev) => {
+      const f = ev.target.files[0];
+      if(!f) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if(!Array.isArray(parsed)) throw new Error('Wrong format');
+          // optional: validate each item
+          transactions = parsed.map(p => ({ id: p.id || uid(), desc: p.desc || '', amount: Number(p.amount || 0), type: p.type || 'expense', category: p.category || 'drugo', date: p.date || new Date().toISOString() }));
+          save();
+          alert('Uvoz uspješan.');
+        } catch(err){
+          alert('Ne mogu uvesti datoteku: ' + err.message);
+        }
+      };
+      reader.readAsText(f);
+      ev.target.value = '';
+    });
+
+    // inicijalno sortiraj po datumu desc
+    transactions.sort((a,b) => new Date(b.date) - new Date(a.date));
+
+    // render na load
+    render();
+
+    // ---- neke globalne funkcije iz UI (da ih onclick može pozvati) ----
+    window.deleteTransaction = function(id){
+      if(confirm('Obrisati ovu transakciju?')){
+        deleteTransaction(id);
+      }
+    };
+
+    // resize canvas kada se mijenja veličina prozora
+    window.addEventListener('resize', () => {
+      const income = transactions.filter(t => t.type === 'income').reduce((s,t)=> s + Number(t.amount), 0);
+      const expense = transactions.filter(t => t.type === 'expense').reduce((s,t)=> s + Number(t.amount), 0);
+      drawChart(income, expense);
+    });
+
+  </script>
+</body>
+</html>
